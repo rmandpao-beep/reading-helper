@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phil-IRI Oral Reading Helper</title>
+<meta name="claude:search" content="A single-page oral reading assessment tool for teachers. Load a passage from a text file, time a child reading aloud, let the browser listen, then tap words to confirm miscues. Shows word recognition percentage, words per minute and a reading level. Similar to Phil-IRI oral reading records.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f8f7;--card:#fff;--ink:#16302f;--mute:#5a7170;--line:#cfe0de;--acc:#0b7a75;--acc-ink:#fff;--mis:#ffd9d2;--omit:#d9d9d9;--sub:#ffe9a8;--rep:#cfe6ff;--rev:#e5d4ff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1b1a;--card:#172625;--ink:#e6f2f0;--mute:#9db8b5;--line:#2c4442;--acc:#3cc4bb;--acc-ink:#06201e;--mis:#6b2f27;--omit:#4a4f4e;--sub:#6b5a1c;--rep:#24466b;--rev:#4a3470}}
+:root[data-theme="dark"]{--bg:#0f1b1a;--card:#172625;--ink:#e6f2f0;--mute:#9db8b5;--line:#2c4442;--acc:#3cc4bb;--acc-ink:#06201e;--mis:#6b2f27;--omit:#4a4f4e;--sub:#6b5a1c;--rep:#24466b;--rev:#4a3470}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:.2em 0}h2{font-size:1.1rem;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 16px;background:var(--acc);color:var(--acc-ink);cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:2px solid var(--line)}
+button:disabled{opacity:.4;cursor:default}
+textarea,input[type=text],input[type=number]{font:inherit;width:100%;padding:8px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input[type=number]{width:5em}
+#pass{font-size:1.55rem;line-height:2.1;user-select:none}
+#pass span{padding:2px 4px;border-radius:6px;cursor:pointer;display:inline-block;line-height:1.5;margin:2px 0}
+#pass span.t1{background:var(--mis)}#pass span.t2{background:var(--omit);text-decoration:line-through}#pass span.t3{background:var(--sub)}#pass span.t4{background:var(--rep)}#pass span.t5{background:var(--rev)}
+#pass span.off{opacity:.4}
+.legend span{padding:2px 8px;border-radius:6px;font-size:.85rem;margin-right:4px}
+#timer{font-size:2rem;font-weight:700;min-width:3.5em}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+.stat b{display:block;font-size:1.6rem}.stat small{color:var(--mute)}
+.level{font-size:1.2rem;font-weight:700;margin-top:8px}
+.note{color:var(--mute);font-size:.9rem}
+.hide{display:none}
+#pass span.u{outline:2px dotted var(--mute)}#pass span{cursor:default}
+.list{margin:8px 0 0;padding-left:1.1em}.rel{font-weight:700;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Oral Reading Helper</h1>
+<p class="note">Fully automatic: the app listens, times the reading and finds the miscues. No tapping needed.</p>
+
+<section class="card">
+<h2>1. Passage</h2>
+<div class="row"><input type="file" id="file" accept=".txt,text/plain"><button class="alt" id="pasteBtn">Paste text instead</button></div>
+<div id="pasteBox" class="hide" style="margin-top:8px"><textarea id="ta" rows="5" placeholder="Paste the passage here"></textarea><button id="useTa" style="margin-top:6px">Use this passage</button></div>
+</section>
+
+<section class="card hide" id="readCard">
+<h2>2. Reading</h2>
+<div class="row"><button class="alt" id="noiseBtn">Check room noise (3 sec)</button><span class="note" id="noiseMsg"></span></div>
+<div class="row" style="margin-top:10px">
+<div id="timer">0:00</div>
+<button id="start">Start</button><button id="stop" class="alt" disabled>Stop</button><button id="reset" class="alt">Reset</button>
+</div>
+<p class="note" id="msg"></p>
+<div id="pass" style="margin-top:8px"></div>
+<p class="legend note" style="margin-top:10px">After reading:
+<span style="background:var(--omit)">Omitted</span><span style="background:var(--sub)">Substituted or mispronounced</span><span style="background:var(--rep)">Repeated</span><span style="outline:2px dotted var(--mute)">Low confidence</span></p>
+</section>
+
+<section class="card hide" id="resCard">
+<h2>3. Results</h2>
+<div class="stats">
+<div class="stat"><b id="rW">0</b><small>words read</small></div>
+<div class="stat"><b id="rM">0</b><small>miscues</small></div>
+<div class="stat"><b id="rA">0%</b><small>word recognition</small></div>
+<div class="stat"><b id="rS">0</b><small>words per minute</small></div>
+</div>
+<div class="level" id="rL"></div>
+<div class="rel" id="rR"></div>
+<ul class="list" id="lst"></ul>
+<label class="note"><input type="checkbox" id="cntRep"> Count repetitions as miscues</label>
+<p class="note">Levels follow the Phil-IRI word reading bands: 97 to 100% Independent, 90 to 96% Instructional, 89% and below Frustration. This covers oral reading only, not comprehension.</p>
+</section>
+
+<p class="note" id="foot">Needs Chrome or Edge, a microphone and an internet connection. Speech recognition cannot tell a mispronunciation from a substitution, and it sometimes corrects a child's error into the right word, so a score can be slightly too high. The reliability note under the results shows how much to trust each run.</p>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let words=[],marks=[],ins=[],reps=0,lim=0,tt=0,t0=0,tick=null,rec=null,live=false,segs=[],noiseTxt='',rel='';
+const norm=w=>w.toLowerCase().replace(/[^a-z0-9'\u2019]/g,'').replace(/\u2019/g,"'");
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+function loadText(t){words=t.trim().split(/\s+/).filter(Boolean);if(!words.length)return;reset();$('#readCard').classList.remove('hide')}
+function reset(){
+  stopAll();marks=words.map(()=>({t:0,u:0,h:''}));ins=[];reps=0;segs=[];tt=0;lim=words.length;
+  $('#timer').textContent='0:00';$('#resCard').classList.add('hide');
+  $('#start').disabled=false;$('#stop').disabled=true;$('#msg').textContent='';render();
+}
+function render(){
+  $('#pass').innerHTML=words.map((w,i)=>'<span class="t'+marks[i].t+(marks[i].u?' u':'')+(i>=lim?' off':'')+'">'+esc(w)+'</span>').join(' ');
+}
+$('#file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>loadText(String(r.result));r.readAsText(f)});
+$('#pasteBtn').onclick=()=>$('#pasteBox').classList.toggle('hide');
+$('#useTa').onclick=()=>loadText($('#ta').value);
+$('#cntRep').onchange=results;
+
+async function noise(){
+  const m=$('#noiseMsg');m.textContent='Stay quiet for 3 seconds...';
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:true});
+    const ac=new(window.AudioContext||window.webkitAudioContext)(),an=ac.createAnalyser();an.fftSize=1024;
+    ac.createMediaStreamSource(st).connect(an);const buf=new Float32Array(1024);let sum=0,n=0;
+    for(let k=0;k<30;k++){await new Promise(r=>setTimeout(r,100));an.getFloatTimeDomainData(buf);let q=0;for(const v of buf)q+=v*v;sum+=Math.sqrt(q/buf.length);n++}
+    st.getTracks().forEach(t=>t.stop());ac.close();const r=sum/n;
+    noiseTxt=r<0.02?'quiet':r<0.06?'moderate':'loud';
+    m.textContent='Room is '+noiseTxt+(noiseTxt==='loud'?'. Move somewhere quieter or sit the child close to the microphone.':noiseTxt==='moderate'?'. A quieter spot gives better results.':'. Good for testing.');
+  }catch(e){m.textContent='Could not check noise. Allow microphone access first.'}
+}
+$('#noiseBtn').onclick=noise;
+
+function fmt(s){return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
+$('#start').onclick=()=>{
+  if(!SR){$('#msg').textContent='This browser has no speech recognition. Open this page in Chrome or Edge.';return}
+  reset();live=true;t0=Date.now();
+  tick=setInterval(()=>{$('#timer').textContent=fmt((Date.now()-t0)/1000)},250);
+  $('#start').disabled=true;$('#stop').disabled=false;
+  try{
+    rec=new SR();rec.lang='en-US';rec.continuous=true;rec.interimResults=false;
+    rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)segs.push({t:e.results[i][0].transcript,c:e.results[i][0].confidence})};
+    rec.onend=()=>{if(live){try{rec.start()}catch(_){}}};
+    rec.onerror=e=>{if(e.error!=='no-speech')$('#msg').textContent='Microphone problem ('+e.error+'). Check permission and internet, then try again.'};
+    rec.start();$('#msg').textContent='Listening...';
+  }catch(_){$('#msg').textContent='Could not start the microphone.'}
+};
+function stopAll(){live=false;clearInterval(tick);if(rec){try{rec.stop()}catch(_){}rec=null}}
+$('#stop').onclick=()=>{
+  tt=(Date.now()-t0)/1000;stopAll();
+  $('#timer').textContent=fmt(tt);$('#start').disabled=false;$('#stop').disabled=true;
+  setTimeout(()=>{
+    if(!segs.length){$('#msg').textContent='No speech was recognized. Check the microphone and room noise, then try again.';return}
+    $('#msg').textContent='';align();$('#resCard').classList.remove('hide');results();
+  },700);
+};
+$('#reset').onclick=reset;
+
+function align(){
+  const S=[],seg=[];segs.forEach((g,k)=>g.t.split(/\s+/).map(norm).filter(Boolean).forEach(w=>{S.push(w);seg.push(k)}));
+  const P=words.map(norm),n=P.length,m=S.length;
+  const d=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+  for(let i=0;i<=n;i++)d[i][0]=i;for(let j=0;j<=m;j++)d[0][j]=j;
+  for(let i=1;i<=n;i++)for(let j=1;j<=m;j++)d[i][j]=Math.min(d[i-1][j-1]+(P[i-1]===S[j-1]?0:1),d[i-1][j]+1,d[i][j-1]+1);
+  let end=0,best=1e9;for(let i=0;i<=n;i++)if(d[i][m]<=best){best=d[i][m];end=i}
+  marks=words.map(()=>({t:0,u:0,h:''}));ins=[];reps=0;let i=end,j=m;
+  const low=k=>segs[k].c<0.75;
+  while(i>0||j>0){
+    if(i>0&&j>0&&d[i][j]===d[i-1][j-1]+(P[i-1]===S[j-1]?0:1)){
+      if(P[i-1]!==S[j-1])marks[i-1]={t:3,u:0,h:S[j-1]};else if(low(seg[j-1]))marks[i-1].u=1;
+      i--;j--}
+    else if(i>0&&d[i][j]===d[i-1][j]+1){marks[i-1]={t:2,u:0,h:''};i--}
+    else{const w=S[j-1];if(w===P[i-1]||w===P[i]){reps++;if(i>0)marks[i-1].t=marks[i-1].t||4}else ins.push(w);j--}
+  }
+  lim=Math.max(end,1);
+  let tot=0,cs=0,lw=0;segs.forEach(g=>{const c=g.t.split(/\s+/).filter(Boolean).length;tot+=c;cs+=c*(g.c||0);if((g.c||0)<0.75)lw+=c});
+  const avg=tot?cs/tot:0,lf=tot?lw/tot:1;
+  rel=(avg>=0.85&&lf<0.15&&noiseTxt!=='loud')?'High':(avg<0.7||lf>0.4||noiseTxt==='loud')?'Low':'Medium';
+  window._avg=avg;window._lf=lf;
+}
+function results(){
+  if(!segs.length)return;
+  const cr=$('#cntRep').checked;
+  const sl=marks.slice(0,lim),om=sl.filter(x=>x.t===2).length,su=sl.filter(x=>x.t===3).length;
+  const mis=om+su+ins.length+(cr?reps:0);
+  const acc=Math.max(0,(lim-mis)/lim*100),wpm=tt>0?Math.round(lim/(tt/60)):0;
+  $('#rW').textContent=lim;$('#rM').textContent=mis;
+  $('#rA').textContent=Math.round(acc*10)/10+'%';$('#rS').textContent=wpm||'-';
+  $('#rL').textContent='Word reading level: '+(acc>=97?'Independent':acc>=90?'Instructional':'Frustration');
+  const why=rel==='High'?'Clear audio. Scores are likely close to a careful listener.':rel==='Low'?'Poor audio or low recognition confidence. Treat this score as a rough estimate and retest in a quieter spot.':'Some unclear stretches (dotted outline). The score may be slightly too high.';
+  $('#rR').textContent='Reliability: '+rel+'. '+why;
+  const L=[];marks.forEach((x,i)=>{if(i>=lim)return;if(x.t===2)L.push('Omitted: '+words[i]);if(x.t===3)L.push('Said "'+x.h+'" for "'+words[i]+'"')});
+  ins.forEach(w=>L.push('Added word: '+w));
+  if(reps)L.push(reps+' repeated word'+(reps>1?'s':'')+(cr?' (counted)':' (not counted)'));
+  $('#lst').innerHTML=L.length?L.map(t=>'<li>'+esc(t)+'</li>').join(''):'<li>No miscues found.</li>';
+  render();
+}
+</script>
+</body>
+</html>
