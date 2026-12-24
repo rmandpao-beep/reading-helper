@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Phil-IRI Oral Reading Helper</title>
-<meta name="claude:search" content="A single-page oral reading assessment tool for teachers. Load a passage from a text file, time a child reading aloud, let the browser listen, then tap words to confirm miscues. Shows word recognition percentage, words per minute and a reading level. Similar to Phil-IRI oral reading records.">
+<meta name="claude:search" content="A single-page oral reading assessment tool for teachers. Load a passage from a text file, time a child reading aloud, let the browser listen, then answer multiple-choice comprehension questions. Shows word recognition, words per minute, comprehension score and reading levels. Similar to Phil-IRI oral reading records.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -33,7 +33,7 @@ input[type=number]{width:5em}
 .stat b{display:block;font-size:1.6rem}.stat small{color:var(--mute)}
 .level{font-size:1.2rem;font-weight:700;margin-top:8px}
 .note{color:var(--mute);font-size:.9rem}
-.hide{display:none}
+.hide{display:none}.opt{display:block;width:100%;text-align:left;margin:8px 0;font-size:1.15rem}
 #pass span.u{outline:2px dotted var(--mute)}#pass span{cursor:default}
 .list{margin:8px 0 0;padding-left:1.1em}.rel{font-weight:700;margin-top:6px}
 </style>
@@ -41,12 +41,16 @@ input[type=number]{width:5em}
 <body>
 <main>
 <h1>Oral Reading Helper</h1>
-<p class="note">Fully automatic: the app listens, times the reading and finds the miscues. No tapping needed.</p>
+<p class="note">Fully automatic: the app listens, times the reading, finds the miscues, then asks the child comprehension questions.</p>
 
 <section class="card">
 <h2>1. Passage</h2>
 <div class="row"><input type="file" id="file" accept=".txt,text/plain"><button class="alt" id="pasteBtn">Paste text instead</button></div>
 <div id="pasteBox" class="hide" style="margin-top:8px"><textarea id="ta" rows="5" placeholder="Paste the passage here"></textarea><button id="useTa" style="margin-top:6px">Use this passage</button></div>
+<h2 style="margin-top:16px">Comprehension questions (optional)</h2>
+<div class="row"><input type="file" id="qfile" accept=".txt,text/plain"><button class="alt" id="qPasteBtn">Paste questions</button></div>
+<div id="qPasteBox" class="hide" style="margin-top:8px"><textarea id="qta" rows="8" placeholder="What did Ana find?&#10;A. a key&#10;B. a map&#10;C. a coin&#10;D. a shell&#10;Answer: A&#10;&#10;(Leave a blank line between questions.)"></textarea><button id="useQ" style="margin-top:6px">Use these questions</button></div>
+<p class="note" id="qMsg"></p>
 </section>
 
 <section class="card hide" id="readCard">
@@ -73,15 +77,18 @@ input[type=number]{width:5em}
 <div class="level" id="rL"></div>
 <div class="rel" id="rR"></div>
 <ul class="list" id="lst"></ul>
+<button id="qGo" class="hide" style="margin:8px 0">Start comprehension questions</button>
 <label class="note"><input type="checkbox" id="cntRep"> Count repetitions as miscues</label>
 <p class="note">Levels follow the Phil-IRI word reading bands: 97 to 100% Independent, 90 to 96% Instructional, 89% and below Frustration. This covers oral reading only, not comprehension.</p>
 </section>
+
+<section class="card hide" id="qCard"><h2>4. Comprehension</h2><div id="qBody"></div></section>
 
 <p class="note" id="foot">Needs Chrome or Edge, a microphone and an internet connection. Speech recognition cannot tell a mispronunciation from a substitution, and it sometimes corrects a child's error into the right word, so a score can be slightly too high. The reliability note under the results shows how much to trust each run.</p>
 </main>
 <script>
 const $=s=>document.querySelector(s);
-let words=[],marks=[],ins=[],reps=0,lim=0,tt=0,t0=0,tick=null,rec=null,live=false,segs=[],noiseTxt='',rel='';
+let words=[],marks=[],ins=[],reps=0,lim=0,tt=0,t0=0,tick=null,rec=null,live=false,segs=[],noiseTxt='',rel='',Q=[],qi=0,ans=[],wrL=0;const LV=['Frustration','Instructional','Independent'];
 const norm=w=>w.toLowerCase().replace(/[^a-z0-9'\u2019]/g,'').replace(/\u2019/g,"'");
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -89,7 +96,7 @@ const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 function loadText(t){words=t.trim().split(/\s+/).filter(Boolean);if(!words.length)return;reset();$('#readCard').classList.remove('hide')}
 function reset(){
   stopAll();marks=words.map(()=>({t:0,u:0,h:''}));ins=[];reps=0;segs=[];tt=0;lim=words.length;
-  $('#timer').textContent='0:00';$('#resCard').classList.add('hide');
+  $('#timer').textContent='0:00';$('#resCard').classList.add('hide');$('#qCard').classList.add('hide');$('#pass').classList.remove('hide');
   $('#start').disabled=false;$('#stop').disabled=true;$('#msg').textContent='';render();
 }
 function render(){
@@ -167,16 +174,46 @@ function results(){
   const sl=marks.slice(0,lim),om=sl.filter(x=>x.t===2).length,su=sl.filter(x=>x.t===3).length;
   const mis=om+su+ins.length+(cr?reps:0);
   const acc=Math.max(0,(lim-mis)/lim*100),wpm=tt>0?Math.round(lim/(tt/60)):0;
+  const accR=Math.round(acc);wrL=accR>=97?2:accR>=90?1:0;
   $('#rW').textContent=lim;$('#rM').textContent=mis;
-  $('#rA').textContent=Math.round(acc*10)/10+'%';$('#rS').textContent=wpm||'-';
-  $('#rL').textContent='Word reading level: '+(acc>=97?'Independent':acc>=90?'Instructional':'Frustration');
+  $('#rA').textContent=accR+'%';$('#rS').textContent=wpm||'-';
+  $('#rL').textContent='Word reading level: '+LV[wrL];
   const why=rel==='High'?'Clear audio. Scores are likely close to a careful listener.':rel==='Low'?'Poor audio or low recognition confidence. Treat this score as a rough estimate and retest in a quieter spot.':'Some unclear stretches (dotted outline). The score may be slightly too high.';
   $('#rR').textContent='Reliability: '+rel+'. '+why;
   const L=[];marks.forEach((x,i)=>{if(i>=lim)return;if(x.t===2)L.push('Omitted: '+words[i]);if(x.t===3)L.push('Said "'+x.h+'" for "'+words[i]+'"')});
   ins.forEach(w=>L.push('Added word: '+w));
   if(reps)L.push(reps+' repeated word'+(reps>1?'s':'')+(cr?' (counted)':' (not counted)'));
   $('#lst').innerHTML=L.length?L.map(t=>'<li>'+esc(t)+'</li>').join(''):'<li>No miscues found.</li>';
+  $('#qGo').classList.toggle('hide',!Q.length||!$('#qCard').classList.contains('hide'));
   render();
+}
+function parseQ(t){return t.replace(/\r/g,'').split(/\n\s*\n/).map(b=>{const q={q:'',o:[],a:''};b.trim().split('\n').map(x=>x.trim()).filter(Boolean).forEach(l=>{let m;
+  if(m=l.match(/^answer\s*[:\-]\s*([A-Da-d])/i))q.a=m[1].toUpperCase();
+  else if(/^type\s*[:\-]/i.test(l)){}
+  else if(m=l.match(/^([A-Da-d])\s*[.):]\s*(.+)/))q.o.push({k:m[1].toUpperCase(),t:m[2]});
+  else q.q+=(q.q?' ':'')+l.replace(/^(\d+\s*[.)]|q\s*\d*\s*[:.])\s*/i,'')});
+  return q.q&&q.o.length>=2&&q.o.some(o=>o.k===q.a)?q:null}).filter(Boolean)}
+function loadQ(t){Q=parseQ(t);$('#qMsg').textContent=Q.length?Q.length+' question'+(Q.length>1?'s':'')+' loaded.':'No valid questions found. Each needs a question, at least two lettered options (A. B. C. D.) and an Answer line.';results()}
+$('#qfile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>loadQ(String(r.result));r.readAsText(f)});
+$('#qPasteBtn').onclick=()=>$('#qPasteBox').classList.toggle('hide');
+$('#useQ').onclick=()=>loadQ($('#qta').value);
+function startQ(){qi=0;ans=[];$('#pass').classList.add('hide');$('#qCard').classList.remove('hide');$('#qGo').classList.add('hide');showQ();$('#qCard').scrollIntoView({behavior:'smooth'})}
+$('#qGo').onclick=startQ;
+function showQ(){
+  if(qi>=Q.length)return finishQ();const q=Q[qi];
+  $('#qBody').innerHTML='<p class="note">Question '+(qi+1)+' of '+Q.length+'</p><p style="font-size:1.35rem;font-weight:700">'+esc(q.q)+'</p>'+q.o.map(o=>'<button class="alt opt" data-k="'+o.k+'">'+o.k+'. '+esc(o.t)+'</button>').join('');
+}
+$('#qBody').addEventListener('click',e=>{
+  if(e.target.id==='qRedo')return startQ();
+  const b=e.target.closest('.opt');if(!b)return;ans[qi]=b.dataset.k;qi++;showQ()});
+function finishQ(){
+  const n=Q.length,c=Q.filter((q,i)=>ans[i]===q.a).length,pct=Math.round(c/n*100),cl=pct>=80?2:pct>=59?1:0,ov=Math.min(cl,wrL);
+    const wrong=Q.map((q,i)=>ans[i]===q.a?null:'Question '+(i+1)+': chose '+ans[i]+', correct answer is '+q.a).filter(Boolean);
+  $('#qBody').innerHTML='<div class="stats"><div class="stat"><b>'+c+'/'+n+'</b><small>correct</small></div><div class="stat"><b>'+pct+'%</b><small>comprehension</small></div></div>'
+   +'<div class="level">Comprehension level: '+LV[cl]+'</div><div class="level">Overall reading level: '+LV[ov]+'</div>'
+   +'<p class="note">Overall is the lower of the word reading level ('+LV[wrL]+') and the comprehension level.</p>'
+   +(wrong.length?'<p class="note">Missed:</p><ul class="list">'+wrong.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>':'')
+   +'<button class="alt" id="qRedo" style="margin-top:8px">Retake questions</button>';
 }
 </script>
 </body>
