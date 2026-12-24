@@ -58,10 +58,11 @@ input[type=number]{width:5em}
 <div class="row"><button class="alt" id="noiseBtn">Check room noise (3 sec)</button><span class="note" id="noiseMsg"></span></div>
 <div class="row" style="margin-top:10px">
 <div id="timer">0:00</div>
-<button id="start">Start</button><button id="stop" class="alt" disabled>Stop</button><button id="reset" class="alt">Reset</button>
+<button id="start">Start</button><button id="reset" class="alt">Reset</button>
 </div>
 <p class="note" id="msg"></p>
 <div id="pass" style="margin-top:8px"></div>
+<button id="stop" class="alt" disabled style="width:100%;margin-top:12px;font-size:1.2rem">Stop</button>
 <p class="legend note" style="margin-top:10px">After reading:
 <span style="background:var(--omit)">Omitted</span><span style="background:var(--sub)">Substituted or mispronounced</span><span style="background:var(--rep)">Repeated</span><span style="outline:2px dotted var(--mute)">Low confidence</span></p>
 </section>
@@ -97,7 +98,7 @@ function loadText(t){words=t.trim().split(/\s+/).filter(Boolean);if(!words.lengt
 function reset(){
   stopAll();marks=words.map(()=>({t:0,u:0,h:''}));ins=[];reps=0;segs=[];tt=0;lim=words.length;
   $('#timer').textContent='0:00';$('#resCard').classList.add('hide');$('#qCard').classList.add('hide');$('#pass').classList.remove('hide');
-  $('#start').disabled=false;$('#stop').disabled=true;$('#msg').textContent='';render();
+  $('#start').disabled=false;setStop(true);$('#msg').textContent='';render();
 }
 function render(){
   $('#pass').innerHTML=words.map((w,i)=>'<span class="t'+marks[i].t+(marks[i].u?' u':'')+(i>=lim?' off':'')+'">'+esc(w)+'</span>').join(' ');
@@ -121,12 +122,13 @@ async function noise(){
 }
 $('#noiseBtn').onclick=noise;
 
+function setStop(v){$('#stop').disabled=v}
 function fmt(s){return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
 $('#start').onclick=()=>{
   if(!SR){$('#msg').textContent='This browser has no speech recognition. Open this page in Chrome or Edge.';return}
   reset();live=true;t0=Date.now();
   tick=setInterval(()=>{$('#timer').textContent=fmt((Date.now()-t0)/1000)},250);
-  $('#start').disabled=true;$('#stop').disabled=false;
+  $('#start').disabled=true;setStop(false);
   try{
     rec=new SR();rec.lang='en-US';rec.continuous=true;rec.interimResults=false;
     rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)segs.push({t:e.results[i][0].transcript,c:e.results[i][0].confidence})};
@@ -138,7 +140,7 @@ $('#start').onclick=()=>{
 function stopAll(){live=false;clearInterval(tick);if(rec){try{rec.stop()}catch(_){}rec=null}}
 $('#stop').onclick=()=>{
   tt=(Date.now()-t0)/1000;stopAll();
-  $('#timer').textContent=fmt(tt);$('#start').disabled=false;$('#stop').disabled=true;
+  $('#timer').textContent=fmt(tt);$('#start').disabled=false;setStop(true);
   setTimeout(()=>{
     if(!segs.length){$('#msg').textContent='No speech was recognized. Check the microphone and room noise, then try again.';return}
     $('#msg').textContent='';align();$('#resCard').classList.remove('hide');results();
